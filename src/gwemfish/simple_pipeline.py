@@ -2297,6 +2297,10 @@ def _plot_samples_common(
     weights = samples.get("weights")
     samples_params = {k: v for k, v in samples.items() if k != "weights"}
 
+    corner_extra = {}
+    if "plot_datapoints" in plot_cfg:
+        corner_extra["plot_datapoints"] = bool(plot_cfg["plot_datapoints"])
+
     if plot_mode == "groupwise":
         param_groups = create_default_param_groups(samples_params)
         truths_dict = {
@@ -2308,6 +2312,7 @@ def _plot_samples_common(
             grouped_kw["hist_kwargs"] = plot_cfg["hist_kwargs"]
         if weights is not None:
             grouped_kw["weights"] = np.asarray(weights)
+        grouped_kw.update(corner_extra)
         return plot_grouped_corner(
             samples_dict=samples_params,
             param_groups=param_groups,
@@ -2333,6 +2338,7 @@ def _plot_samples_common(
             custom_kw["hist_kwargs"] = plot_cfg["hist_kwargs"]
         if weights is not None:
             custom_kw["weights"] = np.asarray(weights)
+        custom_kw.update(corner_extra)
         return plot_custom_params(
             samples=samples_params,
             params_to_plot=params_to_plot,

@@ -25,13 +25,13 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+import corner
 import numpy as np
 import numpyro.distributions as dist
 from lenstronomy.Util.param_util import phi_q2_ellipticity
 
 from gwemfish import (
     make_default_cfg,
-    plot_source_posterior,
     plot_system_observation,
     run_inference,
     setup_em_observation,
@@ -43,8 +43,13 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # ===================== SWITCHES =====================
 RUN_DERIV_APPROX_SOURCE = True
 RUN_NAUTILUS_SOURCE = True
-NAUTILUS_RESUME = True
-POOL = 9
+NAUTILUS_RESUME = True  # fresh overnight pub-quality run
+POOL = 10
+
+# Synced with geometry_ratios_lenstronomy_absolute
+NAUTILUS_NLIVE = 8000#20000
+NAUTILUS_NEFF = 10000
+NAUTILUS_NLIKE_MAX = 8_000_000
 
 # ===================== TRUTH (match geometry_ratios_lenstronomy) =====================
 LENS_Q = 0.5
@@ -54,9 +59,27 @@ Y1_TRUTH = 0.00001
 SIGMA_TD = 0.001
 SIGMA_DL_EFF = 0.1
 
+# Match geometry_ratios_lenstronomy_absolute PARAMS order
+CORNER_PARAMS = [
+    "lens0_q",
+    "lens0_gamma",
+    "T_star",
+    "dL",
+    "y0gw",
+    "y1gw",
+]
+PLOT_DATAPOINTS = False
+CONTOUR_LEVELS = [0.68, 0.95]
+CORNER_QUANTILES = [0.16, 0.5, 0.84]
+CORNER_COLOR = "#2c3e50"  # wet asphalt — individual method corners
+
 # Match geometry_ratios_lenstronomy_absolute BOUNDS
-Y0_LO, Y0_HI = -0.001, 0.05
-Y1_LO, Y1_HI = -0.008, 0.028
+Y0_LO, Y0_HI = -0.07, 0.07
+Y1_LO, Y1_HI = -0.05, 0.05
+Q_LO, Q_HI = 0.3, 0.78
+GAMMA_LO, GAMMA_HI = 1.0, 3.0
+T_STAR_LO, T_STAR_HI = 0.5e6, 1.7e7
+DL_LO, DL_HI = 8000.0, 35000.0
 
 OUT_ROOT = os.path.join(
     REPO_ROOT, "examples", "outputs", "geometry_ratios_gwemfish_absolute"
@@ -92,6 +115,32 @@ def save_samples(path, samples):
     np.savez(path, **{k: np.asarray(v) for k, v in samples.items()})
 
 
+def plot_filled_corner(samples, truths, out_path):
+    """Individual corner: 68%+95% filled 2D contours only (no density / datapoints)."""
+    weights = samples.get("weights")
+    arr = np.column_stack([np.asarray(samples[k]) for k in CORNER_PARAMS])
+    truth_list = [float(truths[k]) if k in truths else None for k in CORNER_PARAMS]
+    fig = corner.corner(
+        arr,
+        weights=None if weights is None else np.asarray(weights),
+        labels=CORNER_PARAMS,
+        truths=truth_list,
+        quantiles=CORNER_QUANTILES,
+        show_titles=True,
+        title_fmt=".4f",
+        levels=CONTOUR_LEVELS,
+        plot_datapoints=PLOT_DATAPOINTS,
+        plot_density=False,
+        fill_contours=True,
+        no_fill_contours=False,
+        color=CORNER_COLOR,
+        contour_kwargs={"linewidths": 0.8},
+        hist_kwargs={"density": True, "color": CORNER_COLOR},
+    )
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
 CFG = make_default_cfg()
 CFG["use_parameter_layout"] = True
 CFG["lens_mass_parametrization"] = "q_phi"
@@ -118,16 +167,16 @@ CFG["inference"]["diagnostics"] = "warn"
 #     "inversion_residual_physical": 1e3,
 # }
 CFG["nautilus"] = {
-    "n_live": 5000,
-    "n_eff": 5000,
-    "n_like_max": 800_000,
+    "n_live": NAUTILUS_NLIVE,
+    "n_eff": NAUTILUS_NEFF,
+    "n_like_max": NAUTILUS_NLIKE_MAX,
     "filepath": NAUTILUS_CHECKPOINT,
     "resume": NAUTILUS_RESUME,
     "prior_check": True,
     "verbose": True,
     "pool": POOL,
     "jit": True,
-    "equal_weight": False,  # full dead points + weights (lenstronomy-style)
+    "equal_weight": False,  # keep dead points + weights (default; prefer over equal_weight)
 }
 CFG["output"]["output_dir"] = OUT_ROOT
 
@@ -166,10 +215,10 @@ if __name__ == "__main__":
         "lens0_center_x": float(truth_params["lens0_center_x"]),
         "lens0_center_y": float(truth_params["lens0_center_y"]),
         "lens0_phi": float(truth_params["lens0_phi"]),
-        "T_star": dist.Uniform(4e6, 1.6e7),
-        "dL": dist.Uniform(10000.0, 28000.0),
-        "lens0_q": dist.Uniform(0.3, 0.75),
-        "lens0_gamma": dist.Uniform(1.2, 2.8),
+        "T_star": dist.Uniform(T_STAR_LO, T_STAR_HI),
+        "dL": dist.Uniform(DL_LO, DL_HI),
+        "lens0_q": dist.Uniform(Q_LO, Q_HI),
+        "lens0_gamma": dist.Uniform(GAMMA_LO, GAMMA_HI),
         "y0gw": dist.Uniform(Y0_LO, Y0_HI),
         "y1gw": dist.Uniform(Y1_LO, Y1_HI),
     }
@@ -214,18 +263,11 @@ if __name__ == "__main__":
         truths.setdefault("y0gw", float(src[0]))
         truths.setdefault("y1gw", float(src[1]))
         save_samples(os.path.join(OUT_DERIV, "samples.npz"), samples)
-        plot_source_posterior(
+        plot_filled_corner(
             samples,
-            truths=truths,
-            cfg={
-                "output": {"output_dir": OUT_DERIV},
-                "plot": {
-                    "plot_mode": "combined",
-                    "save_path": "source_posterior_combined.png",
-                },
-            },
+            truths,
+            os.path.join(OUT_DERIV, "source_posterior_combined.png"),
         )
-        plt.close("all")
         print(f"  -> {OUT_DERIV}")
 
     if RUN_NAUTILUS_SOURCE:
@@ -260,18 +302,11 @@ if __name__ == "__main__":
                 f"nautilus returned {n} samples — hit n_like_max during exploration"
             )
         save_samples(os.path.join(OUT_NAUTILUS, "samples.npz"), samples)
-        plot_source_posterior(
+        plot_filled_corner(
             samples,
-            truths=truths,
-            cfg={
-                "output": {"output_dir": OUT_NAUTILUS},
-                "plot": {
-                    "plot_mode": "combined",
-                    "save_path": "source_posterior_combined.png",
-                },
-            },
+            truths,
+            os.path.join(OUT_NAUTILUS, "source_posterior_combined.png"),
         )
-        plt.close("all")
         print(f"  -> {OUT_NAUTILUS}")
 
     print(f"\nDone -> {OUT_ROOT}")

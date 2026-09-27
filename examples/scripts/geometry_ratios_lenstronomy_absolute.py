@@ -47,27 +47,30 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 USE_TD21 = True
 USE_TD32 = True
 USE_TD43 = True
-USE_DLEFF1 = True
-USE_DLEFF2 = True
-USE_DLEFF3 = True
-USE_DLEFF4 = True
+USE_DLEFF1 = False
+USE_DLEFF2 = False
+USE_DLEFF3 = False
+USE_DLEFF4 = False
 
 SAMPLER = "nautilus"  # "nautilus" | "emcee" | "nessai"
-RESUME = False
+RESUME = False  # fresh overnight pub-quality run
 
-NAUTILUS_NLIVE = 5000
-NAUTILUS_NEFF = 5000
+NAUTILUS_NLIVE = 5000#20000
+NAUTILUS_NEFF = 5000#20000
 NAUTILUS_POOL = 9
+NAUTILUS_VERBOSE = True
+EQUAL_WEIGHT = False
+EQUAL_WEIGHT_BOOST = 1.0
 
-EMCEE_NWALKERS = 64
-EMCEE_NSTEPS = 10000
+EMCEE_NWALKERS = 128
+EMCEE_NSTEPS = 15000
 EMCEE_DISCARD = 4000
 EMCEE_THIN = 5
 EMCEE_POOL = 10
 EMCEE_INIT_JITTER = 0.02
 
 NESSAI_NLIVE = 5000 #9000
-NESSAI_STOPPING = 0.2
+NESSAI_STOPPING = 0.1
 NESSAI_NPOOL = 10
 NESSAI_INS = False
 
@@ -93,17 +96,22 @@ SIGMA_DL_EFF = 0.1
 
 SOLVER = dict(
     min_distance=0.05,
-    search_window=5.0,
+    search_window=8.0,  # 5.0 misses outer macros on this system; 8 recovers them
     precision_limit=1e-10,
     num_iter_max=200,
 )
+# Match gwemfish/helens select_images (pad / dup / drop central excess → exactly N)
+PAD_TOL = 1e-8
+DUP_TOL = 1e-6  # polished helens default
 
 OBS_TD = ["td21", "td32", "td43"]
 OBS_DLEFF = ["dL_eff1", "dL_eff2", "dL_eff3", "dL_eff4"]
 OBS_NAMES = OBS_TD + OBS_DLEFF
 PARAMS = ["q", "gamma", "T_star", "dL", "y0gw", "y1gw"]
-CONTOUR_LEVELS = [0.95]
+CONTOUR_LEVELS = [0.68, 0.95]  # filled 2D contours only
 CORNER_QUANTILES = [0.16, 0.5, 0.84]
+PLOT_DATAPOINTS = False  # corner.corner plot_datapoints for individual corners
+CORNER_COLOR = "#2c3e50"  # wet asphalt — individual method corners
 
 OUT_DIR = os.path.join(
     REPO_ROOT, "examples", "outputs", "geometry_ratios_lenstronomy_absolute", SAMPLER
@@ -130,21 +138,21 @@ T_STAR_TRUTH, DL_TRUTH, D_DT_TRUTH = cosmology_truths(ZL, ZS, H0, OM0)
 
 # Prior boxes: geometry match geometry_ratios; T_star/dL match gwemfish absolute
 # BOUNDS = {
-#     "q": (0.3, 0.75),
-#     "gamma": (1.1, 3.0),
-#     "T_star": (1e6, 1.88e7),
-#     "dL": (10000.0, 29000.0),
-#     "y0gw": (-0.001, 0.05),
-#     "y1gw": (-0.008, 0.009),
+#     "q": (0.3, 0.78),
+#     "gamma": (1.2, 3.0),
+#     "T_star": (4e6, 1.7e7),
+#     "dL": (10000.0, 35000.0), #28000
+#     "y0gw": (-0.001, 0.06), #0.05
+#     "y1gw": (-0.008, 0.036),#(-0.008, 0.028)
 # }
 
 BOUNDS = {
-    "q": (0.3, 0.75),
-    "gamma": (1.2, 2.8),
-    "T_star": (4e6, 1.6e7),
-    "dL": (10000.0, 28000.0),
-    "y0gw": (-0.001, 0.05),
-    "y1gw": (-0.008, 0.028),
+    "q": (0.3, 0.78),
+    "gamma": (1.0, 3.0),
+    "T_star": (0.5e6, 1.7e7),
+    "dL": (8000.0, 35000.0), #28000
+    "y0gw": (-0.07, 0.07), #0.05
+    "y1gw": (-0.05, 0.05),#(-0.008, 0.028)
 }
 
 PHI_RAD = float(np.deg2rad(LENS_PHI_DEG))
@@ -190,14 +198,55 @@ def kwargs_lens(q, gamma):
     ]
 
 
+def select_images(x, y, mu, n_images=N_IMAGES, cx=CENTER_X, cy=CENTER_Y):
+    """Apple-to-apple with gwemfish.lens_setup.select_images (helens path).
+
+    Drop padding, duplicates, and (only if excess) one central/demagnified image.
+    Accept only when exactly ``n_images`` distinct macros remain.
+    """
+    x = np.asarray(x, dtype=float).ravel()
+    y = np.asarray(y, dtype=float).ravel()
+    mu = np.asarray(mu, dtype=float).ravel()
+    n = len(x)
+    if n == 0:
+        return None
+
+    r = np.hypot(x - cx, y - cy)
+    is_padding = r < PAD_TOL
+
+    is_duplicate = np.zeros(n, dtype=bool)
+    for i in range(n):
+        for j in range(i):
+            if np.hypot(x[i] - x[j], y[i] - y[j]) < DUP_TOL:
+                is_duplicate[i] = True
+                break
+
+    alive = ~is_padding & ~is_duplicate
+    is_central = np.zeros(n, dtype=bool)
+    if int(alive.sum()) > n_images:
+        demag = alive & (np.abs(mu) < 1.0)
+        cand = demag if demag.any() else alive
+        nearest = int(np.argmin(np.where(cand, r, np.inf)))
+        is_central[nearest] = True
+
+    keep = alive & ~is_central
+    if int(keep.sum()) != n_images:
+        return None
+    return x[keep], y[keep], mu[keep]
+
+
 def sorted_images(q, gamma, y0, y1):
     kw = kwargs_lens(q, gamma)
     y0s, y1s = as_float(y0), as_float(y1)
     x, y = SOLVER_ENGINE.image_position_from_source(y0s, y1s, kw, **SOLVER)
-    if len(x) != N_IMAGES:
+    if len(x) == 0:
         return None
+    mu_all = np.asarray(LENS.magnification(x, y, kw))
+    selected = select_images(x, y, mu_all)
+    if selected is None:
+        return None
+    x, y, mu = selected
     phi = np.asarray(LENS.fermat_potential(x, y, kw, y0s, y1s))
-    mu = np.asarray(LENS.magnification(x, y, kw))
     idx = np.argsort(phi)
     return x[idx], y[idx], phi[idx], mu[idx]
 
@@ -307,33 +356,31 @@ def sample_walkers_jitter(centre, n_walkers, jitter_frac, rng):
 def plot_corners(samp, weights, tag):
     arr = np.column_stack([samp[k] for k in PARAMS])
     truths = [TRUTHS[k] for k in PARAMS]
-    fig = corner.corner(
-        arr,
+    base = dict(
         weights=weights,
         labels=PARAMS,
         truths=truths,
         quantiles=CORNER_QUANTILES,
         show_titles=True,
         title_fmt=".4f",
-        hist_kwargs={"density": True},
+        plot_datapoints=PLOT_DATAPOINTS,
+        color=CORNER_COLOR,
+        hist_kwargs={"density": True, "color": CORNER_COLOR},
+    )
+    # filled 68% + 95% only
+    fig = corner.corner(
+        arr,
+        levels=CONTOUR_LEVELS,
+        plot_density=False,
+        fill_contours=True,
+        no_fill_contours=False,
+        contour_kwargs={"linewidths": 0.8},
+        **base,
     )
     fig.savefig(os.path.join(OUT_DIR, f"corner_{tag}.png"), dpi=150)
     plt.close(fig)
-    fig = corner.corner(
-        arr,
-        weights=weights,
-        labels=PARAMS,
-        truths=truths,
-        quantiles=CORNER_QUANTILES,
-        show_titles=True,
-        title_fmt=".4f",
-        levels=CONTOUR_LEVELS,
-        plot_datapoints=False,
-        plot_density=False,
-        fill_contours=False,
-        no_fill_contours=True,
-        hist_kwargs={"density": True},
-    )
+    # corner defaults (density + default contour levels)
+    fig = corner.corner(arr, **base)
     fig.savefig(os.path.join(OUT_DIR, f"corner_contours_{tag}.png"), dpi=150)
     plt.close(fig)
 
@@ -412,21 +459,39 @@ if __name__ == "__main__":
             resume=RESUME,
             pool=NAUTILUS_POOL,
         )
+        print(
+            f"  n_live={NAUTILUS_NLIVE}  n_eff={NAUTILUS_NEFF}  "
+            f"verbose={NAUTILUS_VERBOSE}  equal_weight={EQUAL_WEIGHT}"
+        )
         t0 = time.time()
-        sampler.run(n_eff=NAUTILUS_NEFF, verbose=True)
+        sampler.run(n_eff=NAUTILUS_NEFF, verbose=NAUTILUS_VERBOSE)
         elapsed = time.time() - t0
-        points, log_w, _ = sampler.posterior(return_as_dict=True)
-        weights = np.exp(log_w - np.max(log_w))
+        points, log_w, _ = sampler.posterior(
+            equal_weight=EQUAL_WEIGHT,
+            equal_weight_boost=EQUAL_WEIGHT_BOOST,
+            return_as_dict=True,
+        )
         samp = {k: np.asarray(points[k]) for k in PARAMS}
+        if EQUAL_WEIGHT:
+            weights = np.ones(len(samp[PARAMS[0]]), dtype=float)
+        else:
+            weights = np.exp(np.asarray(log_w) - np.max(log_w))
+            weights = weights / weights.sum()
         np.savez(samples_path, weights=weights, **samp)
         stats = weighted_stats(samp, weights)
-        print(f"  runtime={elapsed:.0f}s  logZ={float(sampler.log_z):.4f}")
+        print(
+            f"  runtime={elapsed:.0f}s  logZ={float(sampler.log_z):.4f}  "
+            f"N={len(weights)}  equal_weight={EQUAL_WEIGHT}"
+        )
         save_json(
             {
                 "method": "geometry_ratios_lenstronomy_absolute_nautilus",
                 "n_live": NAUTILUS_NLIVE,
                 "n_eff": NAUTILUS_NEFF,
                 "pool": NAUTILUS_POOL,
+                "equal_weight": EQUAL_WEIGHT,
+                "equal_weight_boost": EQUAL_WEIGHT_BOOST,
+                "n_posterior_samples": int(len(weights)),
                 "runtime_seconds": round(elapsed, 1),
                 "log_z": float(sampler.log_z),
                 "n_eff_achieved": float(sampler.n_eff),

@@ -14,7 +14,6 @@ import json
 import os
 
 import matplotlib
-from numpy._core.numeric import False_
 
 matplotlib.use("Agg")
 
@@ -27,6 +26,18 @@ from gwemfish.corner_plot_utils import plot_multi_comparison_corner
 if "science" in plt.style.available:
     plt.style.use(["science", "ieee", "high-vis"])
 plt.rcParams["text.usetex"] = False
+
+# High-contrast palette (Okabe–Ito–ish). Absolute trio must not share a warm-orange family.
+COLOR = {
+    "lenstronomy_emcee": "#56B4E9",              # sky blue
+    "lenstronomy_nautilus": "#0072B2",            # blue
+    "lenstronomy_nessai": "#F0E442",              # yellow
+    "lenstronomy_absolute_emcee": "#0072B2",      # blue
+    "lenstronomy_absolute_nautilus": "#D55E00",   # vermillion
+    "lenstronomy_absolute_nessai": "#009E73",     # bluish green
+    "gwemfish_deriv_approx": "#CC79A7",           # reddish purple
+    "gwemfish_nautilus": "#000000",               # black
+}
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RATIO_ROOT = os.path.join(
@@ -46,30 +57,35 @@ os.makedirs(OUT_DIR, exist_ok=True)
 # ===================== SWITCHES =====================
 # Ratio lenstronomy (geometry-only likelihood) — each under <RATIO_ROOT>/<sampler>/
 RUN_LENSTRONOMY_EMCEE = False
-RUN_LENSTRONOMY_NAUTILUS = True
+RUN_LENSTRONOMY_NAUTILUS = False
 RUN_LENSTRONOMY_NESSAI = False
 
 # Absolute lenstronomy (TD + dL_eff, free T_star/dL)
 RUN_LENSTRONOMY_ABSOLUTE_EMCEE = False
-RUN_LENSTRONOMY_ABSOLUTE_NAUTILUS = True
+RUN_LENSTRONOMY_ABSOLUTE_NAUTILUS = False
 RUN_LENSTRONOMY_ABSOLUTE_NESSAI = False
 
 # gwemfish absolute TD + dL_eff — each under <GW_ROOT>/<method>/
-RUN_GWEMFISH_DERIV_APPROX = False
+RUN_GWEMFISH_DERIV_APPROX = True
 RUN_GWEMFISH_NAUTILUS = True
 
 # Corner axis limits: None -> corner autoscales to samples;
 # "absolute_prior" -> lenstronomy absolute BOUNDS (shared priors).
 AXIS_LIMITS = "absolute_prior"  # None | "absolute_prior"
 
+# Overlay draw style:
+#   "contours" -> 95% contour lines only (no points / density)
+#   "samples"  -> corner defaults (density + contours) with plot_datapoints=False
+OVERLAY_STYLE = "samples"  # "contours" | "samples"
+
 # Match geometry_ratios_lenstronomy_absolute.BOUNDS
 ABSOLUTE_PRIOR_BOUNDS = {
-    "q": (0.3, 0.75),
-    "gamma": (1.2, 2.8),
-    "T_star": (4e6, 1.6e7),
-    "dL": (10000.0, 28000.0),
-    "y0gw": (-0.001, 0.05),
-    "y1gw": (-0.008, 0.028),
+    "q": (0.3, 0.78),
+    "gamma": (1.0, 3.0),
+    "T_star": (0.5e6, 1.7e7),
+    "dL": (8000.0, 35000.0),
+    "y0gw": (-0.07, 0.07),
+    "y1gw": (-0.05, 0.05),
 }
 
 GEOMETRY_KEYS = ["q", "gamma", "y0gw", "y1gw"]
@@ -94,7 +110,7 @@ METHODS = [
         "lenstronomy_emcee",
         os.path.join(RATIO_ROOT, "emcee", "samples_emcee_full.npz"),
         None,
-        "C0",
+        COLOR["lenstronomy_emcee"],
         "geometry",
     ),
     (
@@ -102,7 +118,7 @@ METHODS = [
         "lenstronomy_nautilus",
         os.path.join(RATIO_ROOT, "nautilus", "samples_nautilus_full.npz"),
         None,
-        "C1",
+        COLOR["lenstronomy_nautilus"],
         "geometry",
     ),
     (
@@ -110,7 +126,7 @@ METHODS = [
         "lenstronomy_nessai",
         os.path.join(RATIO_ROOT, "nessai", "samples_nessai_full.npz"),
         None,
-        "C2",
+        COLOR["lenstronomy_nessai"],
         "geometry",
     ),
     (
@@ -118,7 +134,7 @@ METHODS = [
         "lenstronomy_absolute_emcee",
         os.path.join(LS_ABS_ROOT, "emcee", "samples_emcee_full.npz"),
         None,
-        "C5",
+        COLOR["lenstronomy_absolute_emcee"],
         "absolute",
     ),
     (
@@ -126,7 +142,7 @@ METHODS = [
         "lenstronomy_absolute_nautilus",
         os.path.join(LS_ABS_ROOT, "nautilus", "samples_nautilus_full.npz"),
         None,
-        "C6",
+        COLOR["lenstronomy_absolute_nautilus"],
         "absolute",
     ),
     (
@@ -134,7 +150,7 @@ METHODS = [
         "lenstronomy_absolute_nessai",
         os.path.join(LS_ABS_ROOT, "nessai", "samples_nessai_full.npz"),
         None,
-        "C7",
+        COLOR["lenstronomy_absolute_nessai"],
         "absolute",
     ),
     (
@@ -142,7 +158,7 @@ METHODS = [
         "gwemfish_deriv_approx",
         os.path.join(GW_ROOT, "deriv_approx_source", "samples.npz"),
         GW_RENAME_ABS,
-        "C3",
+        COLOR["gwemfish_deriv_approx"],
         "absolute",
     ),
     (
@@ -150,7 +166,7 @@ METHODS = [
         "gwemfish_nautilus",
         os.path.join(GW_ROOT, "nautilus_source", "samples.npz"),
         GW_RENAME_ABS,
-        "C4",
+        COLOR["gwemfish_nautilus"],
         "absolute",
     ),
 ]
@@ -294,6 +310,28 @@ else:
     )
 print(f"  axis limits: {AXIS_LIMITS}  ranges={param_ranges}")
 
+if OVERLAY_STYLE == "contours":
+    corner_kw = dict(
+        hist_kwargs={"density": True},
+        levels=CONTOUR_LEVELS,
+        plot_datapoints=False,
+        plot_density=False,
+        plot_contours=True,
+        fill_contours=False,
+        no_fill_contours=True,
+    )
+elif OVERLAY_STYLE == "samples":
+    # corner defaults except no scatter points
+    corner_kw = dict(
+        hist_kwargs={"density": True},
+        plot_datapoints=False,
+    )
+else:
+    raise SystemExit(
+        f"OVERLAY_STYLE={OVERLAY_STYLE!r}; use 'contours' or 'samples'"
+    )
+print(f"  overlay style: {OVERLAY_STYLE}")
+
 plot_multi_comparison_corner(
     [eq for _label, eq, _geom, _w, _c, _p in active],
     {"params": PLOT_KEYS},
@@ -301,15 +339,10 @@ plot_multi_comparison_corner(
     colors=[color for _label, _eq, _geom, _w, color, _p in active],
     truths_dict={"params": truths_plot},
     param_ranges=param_ranges,
-    hist_kwargs={"density": True},
-    levels=CONTOUR_LEVELS,
-    plot_datapoints=False,
-    plot_density=False,
-    fill_contours=False,
-    no_fill_contours=True,
     save_path=os.path.join(OUT_DIR, "overlay_geometry.png"),
+    **corner_kw,
 )
 plt.close("all")
 
 print(f"\nDone ({len(active)} methods) -> {OUT_DIR}/overlay_geometry.png")
-print(f"  keys={PLOT_KEYS}  AXIS_LIMITS={AXIS_LIMITS}")
+print(f"  keys={PLOT_KEYS}  AXIS_LIMITS={AXIS_LIMITS}  OVERLAY_STYLE={OVERLAY_STYLE}")

@@ -55,16 +55,16 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # ===================== SWITCHES =====================
 USE_R32_21 = True
 USE_R43_21 = True
-USE_MU21 = True
-USE_MU31 = True
-USE_MU41 = True
+USE_MU21 = False
+USE_MU31 = False
+USE_MU41 = False
 
 SAMPLER = "nautilus"  # "nautilus" | "emcee" | "nessai"
 RESUME = False
 
-NAUTILUS_NLIVE = 1000
-NAUTILUS_NEFF = 5000
-NAUTILUS_POOL = 4  # None -> serial
+NAUTILUS_NLIVE = 6000
+NAUTILUS_NEFF = 6000
+NAUTILUS_POOL = 10  # None -> serial
 
 EMCEE_NWALKERS = 32
 EMCEE_NSTEPS = 4000
@@ -101,6 +101,7 @@ OBS_NAMES = ["r32_21", "r43_21", "mu21", "mu31", "mu41"]
 PARAMS = ["q", "gamma", "y0gw", "y1gw"]
 CONTOUR_LEVELS = [0.95]
 CORNER_QUANTILES = [0.16, 0.5, 0.84]
+PLOT_DATAPOINTS = False  # corner plot_datapoints for individual corners
 
 OUT_DIR = os.path.join(
     REPO_ROOT, "examples", "outputs", "geometry_ratios_lenstronomy", SAMPLER
@@ -109,10 +110,10 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 # Match geometry_ratios_lenstronomy_absolute geometry priors
 BOUNDS = {
-    "q": (0.3, 0.75),
-    "gamma": (1.2, 2.8),
-    "y0gw": (-0.001, 0.05),
-    "y1gw": (-0.008, 0.028),
+    "q": (0.3, 0.78),
+    "gamma": (1.0, 3.0),
+    "y0gw": (-0.07, 0.07),
+    "y1gw": (-0.05, 0.05),
 }
 
 
@@ -338,6 +339,7 @@ def plot_corners(samp, weights, tag):
         show_titles=True,
         title_fmt=".4f",
         quantiles=CORNER_QUANTILES,
+        plot_datapoints=PLOT_DATAPOINTS,
         hist_kwargs={"density": True},
         save_path=os.path.join(OUT_DIR, f"corner_{tag}.png"),
     )
@@ -351,7 +353,7 @@ def plot_corners(samp, weights, tag):
         title_fmt=".4f",
         quantiles=CORNER_QUANTILES,
         levels=CONTOUR_LEVELS,
-        plot_datapoints=False,
+        plot_datapoints=PLOT_DATAPOINTS,
         plot_density=False,
         fill_contours=False,
         no_fill_contours=True,

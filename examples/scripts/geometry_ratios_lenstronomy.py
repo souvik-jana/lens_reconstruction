@@ -53,11 +53,11 @@ plt.rcParams["text.usetex"] = False
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 # ===================== SWITCHES =====================
-USE_R32_21 = True
-USE_R43_21 = True
+USE_R32_21 = False
+USE_R43_21 = False
 USE_MU21 = False
 USE_MU31 = False
-USE_MU41 = False
+USE_MU41 = True
 
 SAMPLER = "nautilus"  # "nautilus" | "emcee" | "nessai"
 RESUME = False

@@ -110,6 +110,48 @@ def test_jit_matches_eager(mode):
         assert rel < REL_TOL, f"{mode}: max relative difference {rel:.3e}"
 
 
+def per_image_error_loglike(ctx, sigma_td, sigma_dL_eff, jit):
+    cfg = run_cfg(ctx, "GW-only", jit=jit)
+    cfg["gw"]["error_scales"] = {"sigma_td": sigma_td, "sigma_dL_eff": sigma_dL_eff}
+    return build_nautilus_problem(ctx, cfg, "GW-only", "nautilus-source")[1]
+
+
+def near_truth_point(ctx):
+    """Off truth so the residuals are non-zero, close enough to stay a quad."""
+    truth = ctx["truth_params"]
+    y0, y1 = ctx["cfg"]["gw"]["source_pos"]
+    return {**truth, "y0gw": y0, "y1gw": y1,
+            "lens0_gamma": truth["lens0_gamma"] + 0.01, "dL": truth["dL"] * 1.1}
+
+
+def test_jit_accepts_per_image_errors(ctx_gw):
+    """2 of 4 images detected: a huge error switches the other two off."""
+    sigma_td = np.array([0.001, 1e10, 1e10])
+    sigma_dL_eff = np.array([0.1, 0.1, 1e10, 1e10])
+    point = near_truth_point(ctx_gw)
+
+    eager = per_image_error_loglike(ctx_gw, sigma_td, sigma_dL_eff, jit=False)(point)
+    jitted = per_image_error_loglike(ctx_gw, sigma_td, sigma_dL_eff, jit=True)(point)
+
+    assert eager > -1e299, "point was rejected, nothing compared"
+    assert jitted == pytest.approx(eager, rel=REL_TOL)
+
+
+def test_per_image_errors_are_not_mixed_up_in_cache(ctx_gw):
+    """Arrays differing in one entry must not share a compiled function."""
+    sigma_td = np.array([0.001, 1e10, 1e10])
+    sigma_dL_a = np.array([0.1, 0.1, 1e10, 1e10])
+    sigma_dL_b = np.array([0.1, 0.1, 0.1, 1e10])
+    point = near_truth_point(ctx_gw)
+
+    jit_a = per_image_error_loglike(ctx_gw, sigma_td, sigma_dL_a, jit=True)(point)
+    jit_b = per_image_error_loglike(ctx_gw, sigma_td, sigma_dL_b, jit=True)(point)
+    eager_b = per_image_error_loglike(ctx_gw, sigma_td, sigma_dL_b, jit=False)(point)
+
+    assert jit_a != pytest.approx(jit_b, rel=1e-3)
+    assert jit_b == pytest.approx(eager_b, rel=REL_TOL)
+
+
 def test_em_gw_samples_gw_source_independently():
     """EM+GW must sample y0gw/y1gw, not reuse the EM source centre.
 

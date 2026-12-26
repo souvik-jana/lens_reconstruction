@@ -20,6 +20,7 @@ run exactly the code they ran before.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from .data_sim import compute_gw_from_images
 from .lens_setup import resolve_duplicate_tol, select_images
@@ -42,11 +43,13 @@ def gw_loglike_core(lens_gw, gw_obs, error_scales):
     minus the trailing ``float()``: a host conversion inside a traced region
     raises ConcretizationTypeError, so the caller converts instead.
     """
-    sigma_td_frac = float(error_scales.get("sigma_td", 0.3))
-    sigma_dL_frac = float(error_scales.get("sigma_dL_eff", 0.3))
+    sigma_td_frac = np.asarray(error_scales.get("sigma_td", 0.3))
+    sigma_dL_frac = np.asarray(error_scales.get("sigma_dL_eff", 0.3))
     td_floor = float(error_scales.get("sigma_td_floor", 1.0))
 
-    key = ("gw", id(lens_gw), id(gw_obs), sigma_td_frac, sigma_dL_frac, td_floor)
+    key = ("gw", id(lens_gw), id(gw_obs),
+           tuple(sigma_td_frac.ravel().tolist()),
+           tuple(sigma_dL_frac.ravel().tolist()), td_floor)
     if key in CACHE:
         return CACHE[key][0]
 

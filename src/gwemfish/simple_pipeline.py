@@ -2176,6 +2176,17 @@ def run_inference(
         H0_for_mcmc = jnp.asarray(h0_override, dtype=jnp.float64)
 
     if method_norm in ("deriv-approx", "deriv-approx-source"):
+        # approx_logp expands likelihood * prior, but the model also samples from
+        # the prior. Take the prior's own expansion out so it counts once.
+        fisher_prob_model.approx_logp = lambda u: 0.0
+        approx_log_prior = compute_fisher(
+            model=fisher_prob_model.model,
+            input_params=input_params,
+            keys_to_include=keys_to_include,
+            u0=u0,
+            order=int(cfg_full["inference"]["fisher_order"]),
+        )[0]
+        fisher_prob_model.approx_logp = lambda u: approx_logp(u) - approx_log_prior(u)
         mcmc_model = fisher_prob_model.model
     else:
         # ``hmc`` / ``hmc-informed``: full likelihood (not the banana model).

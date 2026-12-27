@@ -13,6 +13,7 @@ import numpyro
 import numpyro.distributions as dist
 import pytest
 
+from gwemfish import make_default_cfg, run_inference, setup_gw_observation
 from gwemfish.inference import run_mcmc_informed
 
 # Not alphabetical, one prior of each kind, widths five orders of magnitude apart.
@@ -63,3 +64,58 @@ def test_samples_well_without_warmup():
     assert draws.std(axis=0) == pytest.approx(SIGMA, rel=0.1)
     assert np.all(np.abs(draws.mean(axis=0) - U0) < 0.15 * SIGMA)
     np.testing.assert_allclose(np.corrcoef(draws.T), CORR, atol=0.1)
+
+
+@pytest.mark.parametrize("adapt_mass", [True, False])
+def test_adapt_mass_decides_whether_our_matrix_survives_warmup(adapt_mass):
+    mcmc = run([0, 1, 2, 3], num_warmup=200, num_samples=4, adapt_mass=adapt_mass)[3]
+    matrix, = mcmc.last_state.adapt_state.inverse_mass_matrix.values()
+    kept = np.allclose(matrix, COV * np.outer(SLOPES, SLOPES), rtol=1e-6, atol=1e-15)
+    assert kept is not adapt_mass
+
+
+# The second is the quiet one: every variance is positive, but one combination of
+# the two parameters has a negative variance.
+@pytest.mark.parametrize("bad_block", [
+    [[-1.0, 0.0], [0.0, 1.0]],
+    [[1.0, 2.0], [2.0, 1.0]],
+    [[np.nan, 0.0], [0.0, 1.0]],
+], ids=["negative-variance", "negative-combination", "nan"])
+@pytest.mark.parametrize("adapt_mass", [True, False])
+def test_invalid_covariance_stops_the_run(bad_block, adapt_mass):
+    cov = np.eye(4)
+    cov[:2, :2] = bad_block
+    with pytest.raises(ValueError, match="not positive definite"):
+        run_mcmc_informed(model, U0, NAMES, -np.linalg.inv(cov), num_warmup=2,
+                          num_samples=4, num_chains=1, adapt_mass=adapt_mass)
+
+
+def test_regularize_still_repairs_an_invalid_covariance():
+    cov = COV.copy()
+    cov[0, 1] = cov[1, 0] = 2 * SIGMA[0] * SIGMA[1]
+    run_mcmc_informed(model, U0, NAMES, -np.linalg.inv(cov), num_warmup=2,
+                      num_samples=4, num_chains=1, regularize=True)
+
+
+@pytest.mark.parametrize("setting, expected", [({}, True), ({"hmc_informed_adapt_mass": False}, False)],
+                         ids=["default", "off"])
+def test_cfg_setting_reaches_the_sampler(monkeypatch, setting, expected):
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def record(model, **kwargs):
+        seen.update(kwargs)
+        raise Stop
+
+    monkeypatch.setattr("gwemfish.inference.run_mcmc_informed", record)
+    cfg = make_default_cfg()
+    cfg["use_parameter_layout"] = True
+    cfg["em"]["enabled"] = False
+    cfg["gw"]["source_pos"] = (0.06, 0.03)
+    ctx = setup_gw_observation({}, cfg=cfg)
+    with pytest.raises(Stop):
+        run_inference(ctx, mode="GW-only", method="hmc-informed-source",
+                      cfg={"inference": {**setting, "regularize": True}})
+    assert seen["adapt_mass"] is expected

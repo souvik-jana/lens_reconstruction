@@ -341,6 +341,8 @@ def make_default_cfg() -> Dict[str, Any]:
             # Hessian-informed NUTS controls (mass matrix from Fisher ``H0`` unless ``H0`` is set).
             "hmc_informed_scale": 1.0,
             "hmc_informed_perturb_scale": 0.1,
+            # False keeps the Fisher mass matrix instead of letting warmup re-estimate it.
+            "hmc_informed_adapt_mass": True,
             # Optional: ``True`` enables informed NUTS for ``hmc`` (full model) or ``deriv-approx``
             # (banana model). Ignored for ``hmc-informed`` (always informed) and ``fisher``.
             "informed": None,
@@ -2223,6 +2225,7 @@ def run_inference(
             scale=float(cfg_full["inference"].get("hmc_informed_scale", 1.0)),
             perturb_scale=float(cfg_full["inference"].get("hmc_informed_perturb_scale", 0.1)),
             regularize=bool(cfg_full["inference"].get("regularize", False)),
+            adapt_mass=bool(cfg_full["inference"].get("hmc_informed_adapt_mass", True)),
             rng_key=jax.random.PRNGKey(int(setup_seed)),
         )
     else:

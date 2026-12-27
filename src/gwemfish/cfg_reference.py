@@ -415,6 +415,10 @@ COMPLETE_CFG = {
         # deriv-approx(-source) with informed=True):
         "hmc_informed_scale": 1.0,          # float. Scales the informed mass matrix / step size.
         "hmc_informed_perturb_scale": 0.1,  # float. Perturbation scale for informed-NUTS init.
+        "hmc_informed_adapt_mass": True,   # bool. True: warmup re-estimates the mass matrix. False:
+                                           # keep the Fisher one throughout -- much faster for EM+GW or
+                                           # GW-only with few free parameters, but widths can come out
+                                           # too narrow if the Fisher matrix describes the posterior badly.
         # bool or None. Turns on informed NUTS for 'hmc'/'hmc-source'/'deriv-approx'/
         # 'deriv-approx-source'. IGNORED for 'hmc-informed'/'hmc-informed-source' (those are ALWAYS
         # informed; passing informed=False for them raises ValueError). N/A for 'fisher',
@@ -1035,6 +1039,7 @@ CFG = {
         "informed": None,
         "hmc_informed_scale": 1.0,
         "hmc_informed_perturb_scale": 0.1,
+        "hmc_informed_adapt_mass": True,
         # Optional custom Hessian for informed NUTS; None uses Fisher H0 from compute_fisher.
         "H0": None,
         "n_fisher_samples": 5000,

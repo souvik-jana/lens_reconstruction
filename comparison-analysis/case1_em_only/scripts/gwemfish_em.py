@@ -99,7 +99,7 @@ elif args.stage == "chain":
                 "num_warmup": args.num_warmup,
                 "num_samples": args.num_samples,
                 "num_chains": 1,
-                # distinct MCMC key (and chain-start perturbation) per chain
+                # distinct MCMC key per chain
                 "rng_key": 123 + args.chain_index,
             },
         },

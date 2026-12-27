@@ -76,12 +76,12 @@ def check_covariance(cov, regularize):
 
 def run_mcmc_informed(model, u0, keys_to_include, H0,
                       num_warmup=2000, num_samples=5000, max_tree_depth=10,
-                      num_chains=2, scale=1.0, perturb_scale=0.1, rng_key=None,
+                      num_chains=2, scale=1.0, rng_key=None,
                       regularize=False, adapt_mass=True):
     """Run MCMC informed by Fisher Hessian.
 
-    Computes cov via Jacobi invert of -H0, initialises chains near u0 with
-    small perturbations, and sets the NUTS mass matrix from the covariance.
+    Computes cov via Jacobi invert of -H0, starts every chain at u0, and sets
+    the NUTS mass matrix from the covariance.
 
     Args:
         model:            Numpyro model function.
@@ -94,9 +94,6 @@ def run_mcmc_informed(model, u0, keys_to_include, H0,
         num_chains:       Number of chains (default 2).
         scale:            Scales the covariance (default 1.0).
                           > 1 broader proposals, < 1 narrower.
-        perturb_scale:    Fraction of sigma to perturb init per chain
-                          (default 0.1 = 10% of posterior sigma).
-                          Ensures chains differ for reliable r-hat.
         rng_key:          Random key (default: None → PRNGKey(2)).
         regularize:       If True, clip non-positive eigenvalues of the Jacobi
                           inverse in whitened space (see invert_fisher_matrix).
@@ -120,20 +117,12 @@ def run_mcmc_informed(model, u0, keys_to_include, H0,
     check_covariance(cov, regularize)
     sigmas = jnp.sqrt(jnp.diag(cov))
 
-    rng_key, subkey = random.split(rng_key)
-    noise   = random.normal(subkey, shape=(num_chains, len(u0))) * sigmas * perturb_scale
-    u_init  = jnp.asarray(u0)[None, :] + noise
-    # init_values = {k: u_init[:, j] for j, k in enumerate(keys_to_include)}
-
     print('Hessian-informed MCMC:')
     print(f'  u0:            {u0}')
     print(f'  Param sigmas:  {sigmas}')
     print(f'  Scale:         {scale}')
-    print(f'  Perturb scale: {perturb_scale}')
     print('cov shape:', cov.shape)   # should be (23, 23) — n_params × n_params
 
-
-    # Temporarily use flat init (same point for all chains) to test
     init_values = {k: jnp.asarray(float(u0[i]))
                    for i, k in enumerate(keys_to_include)}
     # NUTS moves in numpyro's unlimited variables z (log or logit of x), so the

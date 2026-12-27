@@ -30,7 +30,7 @@ Built-in knobs (passed via ``cfg=`` merging into ``ctx['cfg']``):
   Fisher Gaussian: ``n_fisher_samples``, ``fisher_order``
   Hessian override for informed mass matrix: ``H0`` (dense matrix) or omit for Fisher-derived ``H0``
   RNG: ``rng_key``, ``prior_sample_rng_key``
-  Informed sampler scales: ``hmc_informed_scale``, ``hmc_informed_perturb_scale``, ``regularize``
+  Informed sampler scales: ``hmc_informed_scale``, ``hmc_informed_adapt_mass``, ``regularize``
 """
 
 import json

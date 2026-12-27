@@ -340,7 +340,6 @@ def make_default_cfg() -> Dict[str, Any]:
             "dense_mass": True,
             # Hessian-informed NUTS controls (mass matrix from Fisher ``H0`` unless ``H0`` is set).
             "hmc_informed_scale": 1.0,
-            "hmc_informed_perturb_scale": 0.1,
             # False keeps the Fisher mass matrix instead of letting warmup re-estimate it.
             "hmc_informed_adapt_mass": True,
             # Optional: ``True`` enables informed NUTS for ``hmc`` (full model) or ``deriv-approx``
@@ -2223,7 +2222,6 @@ def run_inference(
             max_tree_depth=int(cfg_full["inference"]["max_tree_depth"]),
             num_chains=int(cfg_full["inference"]["num_chains"]),
             scale=float(cfg_full["inference"].get("hmc_informed_scale", 1.0)),
-            perturb_scale=float(cfg_full["inference"].get("hmc_informed_perturb_scale", 0.1)),
             regularize=bool(cfg_full["inference"].get("regularize", False)),
             adapt_mass=bool(cfg_full["inference"].get("hmc_informed_adapt_mass", True)),
             rng_key=jax.random.PRNGKey(int(setup_seed)),

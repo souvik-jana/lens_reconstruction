@@ -163,6 +163,7 @@ Controls MCMC / Fisher and Hessian-informed sampling.
 | `num_warmup`, `num_samples`, `num_chains` | 6000 / 12000 / 2 | NUTS / MCMC length. |
 | `max_tree_depth`, `dense_mass` | 10 / `True` | NUTS (plain) settings. |
 | `hmc_informed_scale`, `hmc_informed_perturb_scale` | 1.0 / 0.1 | Scale and chain init spread for **informed** NUTS. |
+| `hmc_informed_adapt_mass` | `True` | `False` keeps the Fisher mass matrix for the whole **informed** NUTS run instead of re-estimating it in warmup. Faster, but only trustworthy when the Fisher matrix describes the posterior well. |
 | `informed` | `null` | If `true`/`false`, overrides automatic choice: for `hmc` and `deriv-approx` only; see method table above. |
 | `H0` | `null` | Optional `(n,n)` Hessian matrix for informed NUTS; default is Fisher **H₀** from `compute_fisher`. |
 | `n_fisher_samples` | 5000 | Samples when `method='fisher'`. |
@@ -338,6 +339,7 @@ cfg = {
         "dense_mass": True,
         "hmc_informed_scale": 1.0,
         "hmc_informed_perturb_scale": 0.1,
+        "hmc_informed_adapt_mass": True,
         "informed": None,
         "H0": None,
         "n_fisher_samples": 5000,

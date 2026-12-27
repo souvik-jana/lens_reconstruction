@@ -9,6 +9,7 @@ import jax.random as random
 import jax.numpy as jnp
 import numpyro
 from numpyro.infer import MCMC, NUTS, init_to_value
+from numpyro.infer.util import unconstrain_fn
 from numpyro.diagnostics import summary
 
 def run_mcmc(model, num_warmup=6500, num_samples=14500, max_tree_depth=10, 
@@ -109,12 +110,21 @@ def run_mcmc_informed(model, u0, keys_to_include, H0,
     # Temporarily use flat init (same point for all chains) to test
     init_values = {k: jnp.asarray(float(u0[i]))
                    for i, k in enumerate(keys_to_include)}
+    # NUTS moves in numpyro's unlimited variables z (log or logit of x), so the
+    # covariance needs the slopes dz/dx at u0. Naming the parameters keeps the
+    # matrix in our order; a bare array would be read in alphabetical order.
+    names = tuple(keys_to_include)
+    to_z = lambda x: unconstrain_fn(model, (), {}, dict(zip(names, x)))
+    slopes = jax.jacfwd(to_z)(jnp.asarray(u0))
+    J = jnp.stack([slopes[k] for k in names])
+    cov_z = J @ cov @ J.T
+
     kernel = NUTS(
         model,
         max_tree_depth=max_tree_depth,
-        dense_mass=True,
+        dense_mass=[names],
         init_strategy=init_to_value(values=init_values),
-        inverse_mass_matrix=cov,
+        inverse_mass_matrix={names: cov_z},
     )
 
     mcmc = MCMC(kernel, num_warmup=num_warmup, num_samples=num_samples,
